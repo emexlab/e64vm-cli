@@ -15,8 +15,90 @@ if [ ! -d "${VM_DIR}" ]; then
 fi
 
 # Helper
-usage() {
+usage()
+{
     echo "Usage: $0 {list|create|boot|delete} <name>"
+}
+
+# Actions
+
+create_vm()
+{
+    if [ "$#" -lt 1 ]; then
+        echo "Usage: $0 create <name> [--memory <value in MB>] [--cores <amount of cores>] [--storage <value in GB>]" >&2
+        return 1
+    fi
+
+    local NAME="$1"
+    local MEMORY=2048
+    local STORAGE=16
+    local CORES=2
+    local VM_PATH="${VM_DIR}/${NAME}"
+
+    if [ -d "$VM_PATH" ]; then
+        echo "Error: Virtual machine '$NAME' already exists." >&2
+        return 1
+    fi
+
+    shift
+
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --memory)
+                MEMORY="${2:?Missing memory value in MB}"
+                shift 2
+                ;;
+            --cores)
+                CORES="${2:?Missing cores value}"
+                shift 2
+                ;;
+            --storage)
+                STORAGE="${2:?Missing storage value in GB}"
+                shift 2
+                ;;
+            *)
+                echo "Unknown option: $1" >&2
+                return 1
+                ;;
+        esac
+    done
+
+    mkdir -p "${VM_DIR}/${NAME}"
+}
+
+delete_vm()
+{
+    if [ "$#" -ne 1 ]; then
+        echo "Usage: $0 delete <name>" >&2
+        return 1
+    fi
+
+    local NAME="$1"
+
+    if [[ ! "$NAME" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+        echo "Error: Invalid VM name." >&2
+        return 1
+    fi
+
+    local VM_PATH="${VM_DIR}/${NAME}"
+
+    if [ ! -d "$VM_PATH" ] || [ -L "$VM_PATH" ]; then
+        echo "Error: Virtual machine '$NAME' does not exist or is invalid." >&2
+        return 1
+    fi
+
+    local CONFIRM=""
+    read -r -p "Delete VM '$NAME' permanently? [y/N]: " CONFIRM
+
+    case "$CONFIRM" in
+        y|Y|yes|YES)
+            rm -rf -- "$VM_PATH"
+            echo "Virtual machine '$NAME' deleted."
+            ;;
+        *)
+            echo "Deletion cancelled."
+            ;;
+    esac
 }
 
 # Argument check
@@ -25,15 +107,17 @@ if [ "$#" -eq 0 ]; then
     exit 1
 fi
 
-case "$1" in
+case ${1:-} in
     create)
-        echo "WIP"
+        shift
+        create_vm "$@"
         ;;
     boot)
         echo "WIP"
         ;;
     delete)
-        echo "WIP"
+        shift
+        delete_vm "$@"
         ;;
     list)
         echo "WIP"
