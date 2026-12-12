@@ -166,7 +166,7 @@ create_vm()
     mkdir "$VM_PATH"
 
     echo "creating storage"
-    mkfile -n "${STORAGE}g" "${VM_PATH}/disk.img"
+    mkfile -n "${STORAGE}g" "${VM_PATH}/nand.img"
 
     plutil -create xml1 "$CONFIG"
 
