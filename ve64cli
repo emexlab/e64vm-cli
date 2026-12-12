@@ -154,7 +154,7 @@ create_vm()
     echo "creating VM directory"
     mkdir "$VM_PATH"
 
-    echo "creating storage"
+    echo "creating NAND"
     mkfile -n "${STORAGE}g" "${VM_PATH}/nand.img"
 
     echo "generating ECID"
@@ -172,7 +172,6 @@ create_vm()
     plutil -insert hardware.cores -integer "$CORES" "$CONFIG"
     plutil -insert storage -dictionary "$CONFIG"
     plutil -insert storage.capacity -integer "$STORAGE" "$CONFIG"
-    plutil -insert storage.image -string "disk.img" "$CONFIG"
     plutil -insert arguments -array "$CONFIG"
 
     local ARG
@@ -219,6 +218,157 @@ delete_vm()
     esac
 }
 
+run_vm()
+(
+    if [ "$#" -ne 1 ]; then
+        echo "usage: $0 boot <name>" >&2
+        return 1
+    fi
+
+    local NAME="$1"
+
+    if [[ ! "$NAME" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+        echo "error: invalid VM name" >&2
+        return 1
+    fi
+
+    local VM_PATH="${VM_DIR}/${NAME}"
+    local CONFIG="${VM_PATH}/config.plist"
+    local NAND="${VM_PATH}/nand.img"
+    local NVRAM="${VM_PATH}/nvram"
+
+    # Validate VM directory
+    if [ ! -d "$VM_PATH" ] || [ -L "$VM_PATH" ]; then
+        echo "error: VM does not exist or is invalid" >&2
+        return 1
+    fi
+
+    # Acquire lock
+    LOCK="${VM_PATH}/.lock"
+
+    if ! mkdir "$LOCK" 2>/dev/null; then
+        echo "error: VM is already locked or unavailable" >&2
+        return 1
+    fi
+
+    trap 'rm -f -- "${LOCK}/pid"; rmdir -- "$LOCK"' EXIT
+
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
+
+    printf '%s\n' "$$" > "${LOCK}/pid"
+
+    # Validate files
+    if [ ! -f "$CONFIG" ]; then
+        echo "error: configuration missing" >&2
+        exit 1
+    fi
+
+    if [ ! -f "$NAND" ]; then
+        echo "error: NAND missing: $NAND" >&2
+        exit 1
+    fi
+
+    plutil -lint "$CONFIG" >/dev/null
+
+    # Read configuration
+    local MEMORY
+    local CORES
+    local ECID
+
+    MEMORY="$(plutil -extract hardware.memory raw "$CONFIG")"
+    CORES="$(plutil -extract hardware.cores raw "$CONFIG")"
+    ECID="$(plutil -extract hardware.ecid raw "$CONFIG")"
+
+    # Construct arguments
+    local -a ARGS=(
+        --ecid "$ECID"
+        -m:mb "$MEMORY"
+        --cores "$CORES"
+        --nvme "$NAND"
+        --nvram "$NVRAM"
+        --display:resolution 1280 720
+    )
+
+    # Read additional arguments
+    local COUNT
+    local INDEX
+    local ARG
+
+    COUNT="$(plutil -extract arguments raw "$CONFIG")"
+
+    for ((INDEX=0; INDEX<COUNT; INDEX++)); do
+        ARG="$(plutil -extract "arguments.${INDEX}" raw "$CONFIG")"
+        ARGS+=("$ARG")
+    done
+
+    # Boot
+    cd "$VM_PATH"
+
+    local STATUS=0
+
+    printf '\033[H\033[2J\033[3J'
+    /usr/local/bin/emex64vm "${ARGS[@]}" || STATUS=$?
+
+    exit "$STATUS"
+)
+
+boot_vm()
+{
+    if [ "$#" -ne 1 ]; then
+        echo "usage: $0 boot <name>" >&2
+        return 1
+    fi
+
+    local NAME="$1"
+
+    if [[ ! "$NAME" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+        echo "error: invalid VM name" >&2
+        return 1
+    fi
+
+    local VM_PATH="${VM_DIR}/${NAME}"
+
+    if [ ! -f "${VM_PATH}/config.plist" ] || [ -L "$VM_PATH" ]; then
+        echo "error: VM does not exist or is invalid" >&2
+        return 1
+    fi
+
+    if [ -e "${VM_PATH}/.lock" ] || [ -L "${VM_PATH}/.lock" ]; then
+        echo "error: VM is already locked" >&2
+        return 1
+    fi
+
+    local SCRIPT_PATH
+    SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/$(basename "${BASH_SOURCE[0]}")"
+
+    osascript - "$SCRIPT_PATH" "$NAME" <<'APPLESCRIPT' >/dev/null
+on run argv
+    set scriptPath to item 1 of argv
+    set vmName to item 2 of argv
+
+    set cmd to "exec /bin/bash " & quoted form of scriptPath & " __run " & quoted form of vmName
+
+    tell application "Terminal"
+        set vmTab to do script cmd
+
+        set custom title of vmTab to vmName
+        set title displays custom title of vmTab to true
+        set title displays shell path of vmTab to false
+        set title displays device name of vmTab to false
+        set title displays window size of vmTab to false
+        set title displays file name of vmTab to false
+
+        set bounds of front window to {100, 100, 900, 800}
+        activate
+    end tell
+end run
+APPLESCRIPT
+
+    echo "boot requested for VM '$NAME'"
+}
+
 # Argument check
 if [ "$#" -eq 0 ]; then
     usage
@@ -231,7 +381,12 @@ case ${1:-} in
         create_vm "$@"
         ;;
     boot)
-        echo "WIP"
+        shift
+        boot_vm "$@"
+        ;;
+    __run)
+        shift
+        run_vm "$@"
         ;;
     delete)
         shift
