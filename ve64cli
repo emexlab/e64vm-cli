@@ -100,23 +100,12 @@ create_vm()
                 shift 2
                 ;;
 
-            --nvram)
-                NVRAM="$2"
-
-                # Convert to absolute path
-                if [[ "$NVRAM" != /* ]]; then
-                    NVRAM="${PWD}/${NVRAM}"
-                fi
-
-                shift 2
-                ;;
-
             --ecid|--sound|--keyboard|--mouse|--net|--net:fwd|--display)
                 EXTRA_ARGS+=("$1" "$2")
                 shift 2
                 ;;
 
-            --bootrom|--sound:wav|--sata|--sata:ro|--nvme|--nvme:ro|--usb|--usb:ro)
+            --sound:wav|--sata|--sata:ro|--nvme|--nvme:ro|--usb|--usb:ro)
                 local IMAGE_PATH="$2"
 
                 # Preserve paths when starting from another directory
@@ -168,19 +157,23 @@ create_vm()
     echo "creating storage"
     mkfile -n "${STORAGE}g" "${VM_PATH}/nand.img"
 
+    echo "generating ECID"
+    ECID_HEX="$(openssl rand -hex 8)"
+    ECID=$((16#$ECID_HEX & 0x7fffffffffffffff))
+
     plutil -create xml1 "$CONFIG"
 
     echo "creating configuration"
     plutil -insert version -integer 1 "$CONFIG"
     plutil -insert name -string "$NAME" "$CONFIG"
     plutil -insert hardware -dictionary "$CONFIG"
+    plutil -insert hardware.ecid -string "$ECID" "$CONFIG"
     plutil -insert hardware.memory -integer "$MEMORY" "$CONFIG"
     plutil -insert hardware.cores -integer "$CORES" "$CONFIG"
     plutil -insert storage -dictionary "$CONFIG"
     plutil -insert storage.capacity -integer "$STORAGE" "$CONFIG"
     plutil -insert storage.image -string "disk.img" "$CONFIG"
     plutil -insert firmware -dictionary "$CONFIG"
-    plutil -insert firmware.nvram -string "$NVRAM" "$CONFIG"
     plutil -insert arguments -array "$CONFIG"
 
     local ARG
