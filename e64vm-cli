@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+
+# Variables
+CLI_DIR="${HOME}/.emex64vm-cli"
+VM_DIR="${CLI_DIR}/VirtualMachines"
+
+# Bootstrapping paths
+if [ ! -d "${CLI_DIR}" ]; then
+    mkdir "${CLI_DIR}";
+fi
+if [ ! -d "${VM_DIR}" ]; then
+    mkdir "${VM_DIR}";
+fi
