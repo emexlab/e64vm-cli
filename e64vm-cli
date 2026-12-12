@@ -6,6 +6,22 @@ set -euo pipefail
 CLI_DIR="${HOME}/.emex64vm-cli"
 VM_DIR="${CLI_DIR}/VirtualMachines"
 
+# Bootstrapping emex64vm
+if [ ! -f /usr/local/bin/emex64vm ]; then
+   echo "=== vm missing, trying to pull and build it"
+
+   TEMP_DIR="$(mktemp -d)"
+   git clone --recursive https://github.com/emexlab/emex64 "$TEMP_DIR"
+   echo "cloned emex64vm into: ${TEMP_DIR}"
+
+   echo "=== installing emex64vm"
+   make -C $TEMP_DIR full
+
+   rm -rf $TEMP_DIR
+
+   exit 0
+fi
+
 # Bootstrapping paths
 if [ ! -d "${CLI_DIR}" ]; then
     mkdir "${CLI_DIR}";
