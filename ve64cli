@@ -33,7 +33,7 @@ fi
 # Helper
 usage()
 {
-    echo "Usage: $0 {list|create|boot|delete} <name>"
+    echo "usage: $0 {list|create|boot|delete} <name>"
 }
 
 # Actions
@@ -41,78 +41,188 @@ usage()
 create_vm()
 {
     if [ "$#" -lt 1 ]; then
-        echo "Usage: $0 create <name> [--memory <value in MB>] [--cores <amount of cores>] [--storage <value in GB>]" >&2
+        echo "usage: $0 create <name> [options]" >&2
         return 1
     fi
 
+    # Default configuration
     local NAME="$1"
     local MEMORY=2048
     local STORAGE=16
     local CORES=2
-    local VM_PATH="${VM_DIR}/${NAME}"
+    local STORAGE_TYPE="nvme"
+    local NVRAM="nvram.bin"
 
-    if [ -d "$VM_PATH" ]; then
-        echo "Error: Virtual machine '$NAME' already exists." >&2
+    local -a EXTRA_ARGS=()
+
+    # Validate name
+    if [[ ! "$NAME" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+        echo "error: invalid VM name" >&2
+        return 1
+    fi
+
+    local VM_PATH="${VM_DIR}/${NAME}"
+    local CONFIG="${VM_PATH}/config.plist"
+
+    if [ -e "$VM_PATH" ] || [ -L "$VM_PATH" ]; then
+        echo "error: VM already exists" >&2
         return 1
     fi
 
     shift
 
+    # Parse arguments
     while [ "$#" -gt 0 ]; do
+
+        if [ "$#" -lt 2 ] || [[ "$2" == --* ]]; then
+            echo "error: missing value for $1" >&2
+            return 1
+        fi
+
         case "$1" in
             --memory)
-                MEMORY="${2:?Missing memory value in MB}"
+                MEMORY="$2"
                 shift 2
                 ;;
+
             --cores)
-                CORES="${2:?Missing cores value}"
+                CORES="$2"
                 shift 2
                 ;;
+
             --storage)
-                STORAGE="${2:?Missing storage value in GB}"
+                STORAGE="$2"
                 shift 2
                 ;;
+
+            --storage-type)
+                STORAGE_TYPE="$2"
+                shift 2
+                ;;
+
+            --nvram)
+                NVRAM="$2"
+
+                # Convert to absolute path
+                if [[ "$NVRAM" != /* ]]; then
+                    NVRAM="${PWD}/${NVRAM}"
+                fi
+
+                shift 2
+                ;;
+
+            --ecid|--sound|--keyboard|--mouse|--net|--net:fwd|--display)
+                EXTRA_ARGS+=("$1" "$2")
+                shift 2
+                ;;
+
+            --bootrom|--sound:wav|--sata|--sata:ro|--nvme|--nvme:ro|--usb|--usb:ro)
+                local IMAGE_PATH="$2"
+
+                # Preserve paths when starting from another directory
+                if [[ "$IMAGE_PATH" != /* ]]; then
+                    IMAGE_PATH="${PWD}/${IMAGE_PATH}"
+                fi
+
+                EXTRA_ARGS+=("$1" "$IMAGE_PATH")
+                shift 2
+                ;;
+
+            --display:resolution)
+                if [ "$#" -lt 3 ] || [[ "$3" == --* ]]; then
+                    echo "usage: --display:resolution <height> <width>" >&2
+                    return 1
+                fi
+
+                EXTRA_ARGS+=("$1" "$2" "$3")
+                shift 3
+                ;;
+
             *)
-                echo "Unknown option: $1" >&2
+                echo "unknown option: $1" >&2
                 return 1
                 ;;
         esac
     done
 
-    mkdir -p "${VM_DIR}/${NAME}"
+    # Validate configuration
+    if [[ ! "$MEMORY" =~ ^[1-9][0-9]*$ ]]; then
+        echo "error: invalid memory size" >&2
+        return 1
+    fi
+
+    if [[ ! "$STORAGE" =~ ^[1-9][0-9]*$ ]]; then
+        echo "error: invalid storage size" >&2
+        return 1
+    fi
+
+    if [[ ! "$CORES" =~ ^([1-9]|1[0-6])$ ]]; then
+        echo "error: CPU cores must be between 1 and 16" >&2
+        return 1
+    fi
+
+    # Create VM directory
+    echo "creating VM directory"
+    mkdir "$VM_PATH"
+
+    echo "creating storage"
+    mkfile -n "${STORAGE}g" "${VM_PATH}/disk.img"
+
+    plutil -create xml1 "$CONFIG"
+
+    echo "creating configuration"
+    plutil -insert version -integer 1 "$CONFIG"
+    plutil -insert name -string "$NAME" "$CONFIG"
+    plutil -insert hardware -dictionary "$CONFIG"
+    plutil -insert hardware.memory -integer "$MEMORY" "$CONFIG"
+    plutil -insert hardware.cores -integer "$CORES" "$CONFIG"
+    plutil -insert storage -dictionary "$CONFIG"
+    plutil -insert storage.capacity -integer "$STORAGE" "$CONFIG"
+    plutil -insert storage.image -string "disk.img" "$CONFIG"
+    plutil -insert firmware -dictionary "$CONFIG"
+    plutil -insert firmware.nvram -string "$NVRAM" "$CONFIG"
+    plutil -insert arguments -array "$CONFIG"
+
+    local ARG
+
+    for ARG in ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}; do
+        plutil -insert arguments -string "$ARG" -append "$CONFIG"
+    done
+
+    echo "VM '$NAME' created successfully"
 }
 
 delete_vm()
 {
     if [ "$#" -ne 1 ]; then
-        echo "Usage: $0 delete <name>" >&2
+        echo "usage: $0 delete <name>" >&2
         return 1
     fi
 
     local NAME="$1"
 
     if [[ ! "$NAME" =~ ^[a-zA-Z0-9_-]+$ ]]; then
-        echo "Error: Invalid VM name." >&2
+        echo "error: Invalid VM name." >&2
         return 1
     fi
 
     local VM_PATH="${VM_DIR}/${NAME}"
 
     if [ ! -d "$VM_PATH" ] || [ -L "$VM_PATH" ]; then
-        echo "Error: Virtual machine '$NAME' does not exist or is invalid." >&2
+        echo "error: Virtual machine '$NAME' does not exist or is invalid." >&2
         return 1
     fi
 
     local CONFIRM=""
-    read -r -p "Delete VM '$NAME' permanently? [y/N]: " CONFIRM
+    read -r -p "delete VM '$NAME' permanently? [y/N]: " CONFIRM
 
     case "$CONFIRM" in
         y|Y|yes|YES)
             rm -rf -- "$VM_PATH"
-            echo "Virtual machine '$NAME' deleted."
+            echo "VM '$NAME' deleted"
             ;;
         *)
-            echo "Deletion cancelled."
+            echo "deletion cancelled"
             ;;
     esac
 }
