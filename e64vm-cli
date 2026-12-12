@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+set -euo pipefail
+
 # Variables
 CLI_DIR="${HOME}/.emex64vm-cli"
 VM_DIR="${CLI_DIR}/VirtualMachines"
@@ -11,3 +13,34 @@ fi
 if [ ! -d "${VM_DIR}" ]; then
     mkdir "${VM_DIR}";
 fi
+
+# Helper
+usage() {
+    echo "Usage: $0 {list|create|boot|stop|delete} <name>"
+}
+
+# Argument check
+if [ "$#" -eq 0 ]; then
+    usage
+    exit 1
+fi
+
+case "$1" in
+    create)
+        echo "WIP"
+        ;;
+    boot)
+        echo "WIP"
+        ;;
+    delete)
+        echo "WIP"
+        ;;
+    list)
+        echo "WIP"
+        ;;
+    *)
+        echo "No such argument: $1"
+        usage
+        exit 1
+        ;;
+esac
