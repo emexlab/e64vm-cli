@@ -173,7 +173,6 @@ create_vm()
     plutil -insert storage -dictionary "$CONFIG"
     plutil -insert storage.capacity -integer "$STORAGE" "$CONFIG"
     plutil -insert storage.image -string "disk.img" "$CONFIG"
-    plutil -insert firmware -dictionary "$CONFIG"
     plutil -insert arguments -array "$CONFIG"
 
     local ARG
