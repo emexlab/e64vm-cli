@@ -16,7 +16,7 @@ fi
 
 # Helper
 usage() {
-    echo "Usage: $0 {list|create|boot|stop|delete} <name>"
+    echo "Usage: $0 {list|create|boot|delete} <name>"
 }
 
 # Argument check
